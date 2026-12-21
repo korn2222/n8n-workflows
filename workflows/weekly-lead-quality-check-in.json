@@ -1,0 +1,574 @@
+{
+  "name": "Weekly lead quality check-in",
+  "nodes": [
+    {
+      "id": "00000001-0000-4000-8000-000000000000",
+      "name": "Every Saturday 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                6
+              ],
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "00000002-0000-4000-8000-000000000000",
+      "name": "Post form link to the team",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "<b>Weekly lead quality check-in</b>\nPlease fill it in by Monday: https://your-n8n.example.com/form/weekly-lead-quality",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "00000003-0000-4000-8000-000000000000",
+      "name": "Step 1: lead quality",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        416
+      ],
+      "parameters": {
+        "authentication": "basicAuth",
+        "formTitle": "Weekly lead quality check-in",
+        "formDescription": "About the new leads you called this week. Takes about 3 minutes.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Your name",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Consultant A"
+                  },
+                  {
+                    "option": "Consultant B"
+                  },
+                  {
+                    "option": "Consultant C"
+                  },
+                  {
+                    "option": "Consultant D"
+                  },
+                  {
+                    "option": "Consultant E"
+                  },
+                  {
+                    "option": "Consultant F"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldType": "html",
+              "html": "<hr style='margin:14px 0;border:none;border-top:1px solid #e2e8f0'><p style='color:#64748b;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;margin:0 0 4px'>Lead quality this week (0 = worst, 100 = best)</p>"
+            },
+            {
+              "fieldLabel": "Overall lead quality",
+              "fieldType": "number",
+              "placeholder": "0 - 100",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Leads outside our location",
+              "fieldType": "number",
+              "placeholder": "0 - 100",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Leads over age for maintenance",
+              "fieldType": "number",
+              "placeholder": "0 - 100",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Leads with poor English",
+              "fieldType": "number",
+              "placeholder": "0 - 100",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Leads with very good English",
+              "fieldType": "number",
+              "placeholder": "0 - 100",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "path": "weekly-lead-quality",
+          "buttonLabel": "Next",
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "name": "Form login for the team"
+        }
+      }
+    },
+    {
+      "id": "00000004-0000-4000-8000-000000000000",
+      "name": "Step 2: countries and cities",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        224,
+        416
+      ],
+      "parameters": {
+        "operation": "page",
+        "formFields": {
+          "values": [
+            {
+              "fieldType": "html",
+              "html": "<p style='color:#64748b;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;margin:0 0 4px'>Countries (one per line)</p>"
+            },
+            {
+              "fieldLabel": "Best countries, best first",
+              "fieldType": "textarea",
+              "placeholder": "Spain\nItaly",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Worst countries",
+              "fieldType": "textarea",
+              "placeholder": "One per line"
+            },
+            {
+              "fieldType": "html",
+              "html": "<hr style='margin:14px 0;border:none;border-top:1px solid #e2e8f0'><p style='color:#64748b;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;margin:0 0 4px'>Cities</p>"
+            },
+            {
+              "fieldLabel": "Cities leads ask for that we do not offer",
+              "fieldType": "textarea",
+              "placeholder": "One per line"
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Next"
+        }
+      }
+    },
+    {
+      "id": "00000005-0000-4000-8000-000000000000",
+      "name": "Step 3: workload",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        448,
+        416
+      ],
+      "parameters": {
+        "operation": "page",
+        "formFields": {
+          "values": [
+            {
+              "fieldType": "html",
+              "html": "<p style='color:#64748b;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;margin:0 0 4px'>Workload this week (0 = very quiet, 100 = extremely busy)</p>"
+            },
+            {
+              "fieldLabel": "Busy with new leads",
+              "fieldType": "number",
+              "placeholder": "0 - 100",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Busy in general",
+              "fieldType": "number",
+              "placeholder": "0 - 100",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Submit"
+        }
+      }
+    },
+    {
+      "id": "00000006-0000-4000-8000-000000000000",
+      "name": "Check answers and build summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        416
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Joins the three form pages into one row, checks it, and writes the Telegram summary.\n// Form number fields have no min/max, so the 0-100 range is checked here.\nconst page1 = $('Step 1: lead quality').first().json;\nconst page2 = $('Step 2: countries and cities').first().json;\nconst page3 = $('Step 3: workload').first().json;\n\nconst SCORES = [\n  { column: 'general_quality', label: 'Overall lead quality', value: page1['Overall lead quality'] },\n  { column: 'outside_location', label: 'Leads outside our location', value: page1['Leads outside our location'] },\n  { column: 'overage_maintenance', label: 'Leads over age for maintenance', value: page1['Leads over age for maintenance'] },\n  { column: 'poor_english', label: 'Leads with poor English', value: page1['Leads with poor English'] },\n  { column: 'very_good_english', label: 'Leads with very good English', value: page1['Leads with very good English'] },\n  { column: 'busy_new_leads', label: 'Busy with new leads', value: page3['Busy with new leads'] },\n  { column: 'busy_general', label: 'Busy in general', value: page3['Busy in general'] },\n];\n\nconst errors = [];\nconst row = {\n  consultant: String(page1['Your name'] || '').trim(),\n  // Monday of the current week in the team's time zone, so late Sunday answers count for the right week.\n  week_start: DateTime.now().setZone('Europe/London').startOf('week').toISODate(),\n};\nif (!row.consultant) errors.push('Pick your name.');\n\nfor (const score of SCORES) {\n  const n = Number(score.value);\n  if (score.value === '' || score.value === null || score.value === undefined || !Number.isInteger(n) || n < 0 || n > 100) {\n    errors.push(`${score.label}: enter a whole number from 0 to 100 (you entered \"${score.value ?? ''}\").`);\n  } else {\n    row[score.column] = n;\n  }\n}\n\n// \"1. Spain\\n2) Italy, Greece\" -> [\"Spain\", \"Italy\", \"Greece\"]\nfunction toList(text) {\n  return String(text || '')\n    .split(/[\\n,;]+/)\n    .map((item) => item.replace(/^\\s*\\d+\\s*[.)-]?\\s*/, '').trim())\n    .filter(Boolean)\n    .slice(0, 10);\n}\nrow.best_countries = toList(page2['Best countries, best first']);\nrow.worst_countries = toList(page2['Worst countries']);\nrow.missing_cities = toList(page2['Cities leads ask for that we do not offer']);\nif (row.best_countries.length === 0) errors.push('List at least one best country.');\n\n// Telegram HTML mode: escape anything typed by a person.\nconst esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst list = (items) => (items.length ? items.map((x, i) => `${i + 1}. ${esc(x)}`).join('\\n') : '-');\nconst summary = [\n  `<b>Lead quality check-in, week of ${row.week_start}</b>`,\n  `Consultant: <b>${esc(row.consultant)}</b>`,\n  '',\n  '<b>Ratings (0 = worst, 100 = best)</b>',\n  ...SCORES.slice(0, 5).map((s) => `${s.label}: ${row[s.column]}`),\n  '',\n  '<b>Best countries</b>', list(row.best_countries),\n  '<b>Worst countries</b>', list(row.worst_countries),\n  '<b>Cities we do not offer</b>', list(row.missing_cities),\n  '',\n  '<b>Workload (0 = quiet, 100 = very busy)</b>',\n  `New leads: ${row.busy_new_leads}`,\n  `In general: ${row.busy_general}`,\n].join('\\n');\n\nreturn [{ json: { valid: errors.length === 0, errors, row, summary } }];\n"
+      }
+    },
+    {
+      "id": "00000007-0000-4000-8000-000000000000",
+      "name": "Answers valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        416
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              },
+              "rightValue": ""
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "00000008-0000-4000-8000-000000000000",
+      "name": "Save check-in to Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        320
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "create",
+        "tableId": "lead_quality_checkins",
+        "dataToSend": "defineBelow",
+        "fieldsUi": {
+          "fieldValues": [
+            {
+              "fieldId": "consultant",
+              "fieldValue": "={{ $json.row.consultant }}"
+            },
+            {
+              "fieldId": "week_start",
+              "fieldValue": "={{ $json.row.week_start }}"
+            },
+            {
+              "fieldId": "general_quality",
+              "fieldValue": "={{ $json.row.general_quality }}"
+            },
+            {
+              "fieldId": "outside_location",
+              "fieldValue": "={{ $json.row.outside_location }}"
+            },
+            {
+              "fieldId": "overage_maintenance",
+              "fieldValue": "={{ $json.row.overage_maintenance }}"
+            },
+            {
+              "fieldId": "poor_english",
+              "fieldValue": "={{ $json.row.poor_english }}"
+            },
+            {
+              "fieldId": "very_good_english",
+              "fieldValue": "={{ $json.row.very_good_english }}"
+            },
+            {
+              "fieldId": "best_countries",
+              "fieldValue": "={{ $json.row.best_countries }}"
+            },
+            {
+              "fieldId": "worst_countries",
+              "fieldValue": "={{ $json.row.worst_countries }}"
+            },
+            {
+              "fieldId": "missing_cities",
+              "fieldValue": "={{ $json.row.missing_cities }}"
+            },
+            {
+              "fieldId": "busy_new_leads",
+              "fieldValue": "={{ $json.row.busy_new_leads }}"
+            },
+            {
+              "fieldId": "busy_general",
+              "fieldValue": "={{ $json.row.busy_general }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "supabaseApi": {
+          "name": "Supabase"
+        }
+      }
+    },
+    {
+      "id": "00000009-0000-4000-8000-000000000000",
+      "name": "Post summary to the team",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        224
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $('Check answers and build summary').item.json.summary }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "id": "00000010-0000-4000-8000-000000000000",
+      "name": "Page: thank you",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1568,
+        224
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Thank you",
+        "completionMessage": "Your check-in for this week is saved."
+      }
+    },
+    {
+      "id": "00000011-0000-4000-8000-000000000000",
+      "name": "Page: fix your answers",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        512
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Some answers need fixing",
+        "completionMessage": "={{ $json.errors.join(' ') }}\n\nNothing was saved. Open the form link again and send it once more."
+      }
+    },
+    {
+      "id": "00000012-0000-4000-8000-000000000000",
+      "name": "Page: not saved",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1344,
+        416
+      ],
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Not saved",
+        "completionMessage": "Your check-in was not saved. If you already sent one this week, that one counts. Otherwise try again in a few minutes."
+      }
+    },
+    {
+      "id": "00000013-0000-4000-8000-000000000000",
+      "name": "Note: weekly reminder",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## Weekly reminder\nEvery Saturday at 07:00 the form link goes to the team chat.",
+        "width": 384,
+        "height": 224,
+        "color": 7
+      }
+    },
+    {
+      "id": "00000014-0000-4000-8000-000000000000",
+      "name": "Note: form",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        320
+      ],
+      "parameters": {
+        "content": "## 3-page form\nBehind a team login (Basic Auth), so the public URL alone is not enough to send answers.",
+        "width": 608,
+        "height": 224,
+        "color": 7
+      }
+    },
+    {
+      "id": "00000015-0000-4000-8000-000000000000",
+      "name": "Note: check then save",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        640,
+        128
+      ],
+      "parameters": {
+        "content": "## Check, then save\n- Scores must be whole numbers 0-100 (form number fields have no range).\n- Country and city lists become arrays.\n- The row is saved **before** the Telegram summary, so a chat error never loses an answer.\n- One check-in per consultant per week: the table has a unique key, a second one lands on *Page: not saved*.",
+        "width": 832,
+        "height": 416,
+        "color": 4
+      }
+    }
+  ],
+  "connections": {
+    "Every Saturday 07:00": {
+      "main": [
+        [
+          {
+            "node": "Post form link to the team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 1: lead quality": {
+      "main": [
+        [
+          {
+            "node": "Step 2: countries and cities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 2: countries and cities": {
+      "main": [
+        [
+          {
+            "node": "Step 3: workload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Step 3: workload": {
+      "main": [
+        [
+          {
+            "node": "Check answers and build summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check answers and build summary": {
+      "main": [
+        [
+          {
+            "node": "Answers valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Answers valid?": {
+      "main": [
+        [
+          {
+            "node": "Save check-in to Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Page: fix your answers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save check-in to Supabase": {
+      "main": [
+        [
+          {
+            "node": "Post summary to the team",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Page: not saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post summary to the team": {
+      "main": [
+        [
+          {
+            "node": "Page: thank you",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/London"
+  },
+  "pinData": {}
+}

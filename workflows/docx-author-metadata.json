@@ -1,0 +1,209 @@
+{
+  "name": "DOCX author metadata → email",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "docx-author-metadata",
+        "formTitle": "DOCX author metadata",
+        "formDescription": "Upload a .docx file, set the author and last-editor name, and email the file to the recipient.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "File (.docx)",
+              "fieldType": "file",
+              "acceptFileTypes": ".docx",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Author name to set",
+              "placeholder": "e.g. Jane Doe",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Recipient email",
+              "fieldType": "email",
+              "placeholder": "e.g. name@example.com",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "aa5f2d6b-37be-4402-99ec-daeaebcc9d2e",
+      "name": "Form Trigger",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        1568
+      ],
+      "webhookId": "af42c0b9-c33a-4f53-8fab-fb004d001f30"
+    },
+    {
+      "parameters": {
+        "jsCode": "const zlib = require('zlib');\n\nconst fileBuffer = Buffer.from($input.first().json['fileBase64'], 'base64');\nconst customName = $('Form Trigger').first().json['Author name to set'];   // <-- input\nconst customerEmail = $('Form Trigger').first().json['Recipient email'];    // <-- input\n\n// CRC32\nfunction makeCrcTable() {\n  const t = [];\n  for (let n = 0; n < 256; n++) {\n    let c = n;\n    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);\n    t[n] = c;\n  }\n  return t;\n}\nconst CRC_TABLE = makeCrcTable();\nfunction crc32(buf) {\n  let crc = 0xFFFFFFFF;\n  for (let i = 0; i < buf.length; i++) crc = (crc >>> 8) ^ CRC_TABLE[(crc ^ buf[i]) & 0xFF];\n  return (crc ^ 0xFFFFFFFF) >>> 0;\n}\nfunction findBuf(buf, search, startPos = 0) {\n  const s = Buffer.isBuffer(search) ? search : Buffer.from(search);\n  for (let i = startPos; i <= buf.length - s.length; i++) {\n    if (buf.slice(i, i + s.length).equals(s)) return i;\n  }\n  return -1;\n}\n\n// Step 1: Parse EOCD to find central directory\nconst eocdPos = findBuf(fileBuffer, Buffer.from([0x50,0x4b,0x05,0x06]));\nif (eocdPos === -1) throw new Error('EOCD not found — not a valid ZIP/docx');\nconst cdCount  = fileBuffer.readUInt16LE(eocdPos + 10);\nconst cdOffset = fileBuffer.readUInt32LE(eocdPos + 16);\n\n// Step 2: Parse central directory → get correct sizes for every entry\nconst cdSig = Buffer.from([0x50,0x4b,0x01,0x02]);\nconst cdEntries = [];\nlet cdPos = cdOffset;\nfor (let i = 0; i < cdCount; i++) {\n  const compSz   = fileBuffer.readUInt32LE(cdPos + 20);\n  const uncompSz = fileBuffer.readUInt32LE(cdPos + 24);\n  const fnLen    = fileBuffer.readUInt16LE(cdPos + 28);\n  const extraLen = fileBuffer.readUInt16LE(cdPos + 30);\n  const commLen  = fileBuffer.readUInt16LE(cdPos + 32);\n  const localOff = fileBuffer.readUInt32LE(cdPos + 42);\n  const fn       = fileBuffer.slice(cdPos + 46, cdPos + 46 + fnLen).toString('utf8');\n  cdEntries.push({ fn, compSz, uncompSz, localOff });\n  cdPos += 46 + fnLen + extraLen + commLen;\n}\n\n// Step 3: For each entry, read + decompress using sizes from CD (not local header!)\nconst entries = [];\nfor (const cd of cdEntries) {\n  const localFnLen    = fileBuffer.readUInt16LE(cd.localOff + 26);\n  const localExtraLen = fileBuffer.readUInt16LE(cd.localOff + 28);\n  const method        = fileBuffer.readUInt16LE(cd.localOff + 8);\n  const dataStart     = cd.localOff + 30 + localFnLen + localExtraLen;\n  const compData      = fileBuffer.slice(dataStart, dataStart + cd.compSz);\n  const uncompData    = method === 0 ? compData : zlib.inflateRawSync(compData);\n  entries.push({ name: cd.fn, data: uncompData });\n}\n\n// Step 4: Modify or create needed files\nlet hasCore = false;\n\nfor (let i = 0; i < entries.length; i++) {\n  const e = entries[i];\n\n  if (e.name === 'docProps/core.xml') {\n    hasCore = true;\n    let xml = e.data.toString('utf8');\n    xml = xml.includes('<dc:creator>')\n      ? xml.replace(/<dc:creator>.*?<\\/dc:creator>/, `<dc:creator>${customName}</dc:creator>`)\n      : xml.replace('</cp:coreProperties>', `<dc:creator>${customName}</dc:creator></cp:coreProperties>`);\n    xml = xml.includes('<cp:lastModifiedBy>')\n      ? xml.replace(/<cp:lastModifiedBy>.*?<\\/cp:lastModifiedBy>/, `<cp:lastModifiedBy>${customName}</cp:lastModifiedBy>`)\n      : xml.replace('</cp:coreProperties>', `<cp:lastModifiedBy>${customName}</cp:lastModifiedBy></cp:coreProperties>`);\n    entries[i].data = Buffer.from(xml, 'utf8');\n  }\n\n  if (e.name === '_rels/.rels') {\n    let xml = e.data.toString('utf8');\n    if (!xml.includes('core.xml')) {\n      xml = xml.replace('</Relationships>',\n        '<Relationship Id=\"rId_core\" Type=\"http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties\" Target=\"docProps/core.xml\"/></Relationships>');\n      entries[i].data = Buffer.from(xml, 'utf8');\n    }\n  }\n\n  if (e.name === '[Content_Types].xml') {\n    let xml = e.data.toString('utf8');\n    if (!xml.includes('core-properties')) {\n      xml = xml.replace('</Types>',\n        '<Override ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\" PartName=\"/docProps/core.xml\"/></Types>');\n      entries[i].data = Buffer.from(xml, 'utf8');\n    }\n  }\n}\n\n// Create core.xml from scratch if missing\nif (!hasCore) {\n  const now = new Date().toISOString().replace(/\\.\\d+Z$/, 'Z');\n  const coreXml = `<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\\r<cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><dc:creator>${customName}</dc:creator><cp:lastModifiedBy>${customName}</cp:lastModifiedBy><dcterms:created xsi:type=\"dcterms:W3CDTF\">${now}</dcterms:created><dcterms:modified xsi:type=\"dcterms:W3CDTF\">${now}</dcterms:modified></cp:coreProperties>`;\n  entries.push({ name: 'docProps/core.xml', data: Buffer.from(coreXml, 'utf8') });\n}\n\n// Step 5: Rebuild ZIP from scratch (no data descriptors — clean standard ZIP)\nconst parts = [];\nconst localHeaders = [];\nlet offset = 0;\n\nfor (const entry of entries) {\n  const nameBytes = Buffer.from(entry.name, 'utf8');\n  const comp      = zlib.deflateRawSync(entry.data, { level: 6 });\n  const crc       = crc32(entry.data);\n  const header    = Buffer.alloc(30 + nameBytes.length);\n  header.writeUInt32LE(0x04034b50, 0);\n  header.writeUInt16LE(20, 4);\n  header.writeUInt16LE(0, 6);   // no data descriptor flag\n  header.writeUInt16LE(8, 8);\n  header.writeUInt16LE(0, 10);\n  header.writeUInt16LE(0, 12);\n  header.writeUInt32LE(crc, 14);\n  header.writeUInt32LE(comp.length, 18);\n  header.writeUInt32LE(entry.data.length, 22);\n  header.writeUInt16LE(nameBytes.length, 26);\n  header.writeUInt16LE(0, 28);\n  nameBytes.copy(header, 30);\n  localHeaders.push({ nameBytes, crc, comp, uncompLen: entry.data.length, offset });\n  parts.push(header, comp);\n  offset += header.length + comp.length;\n}\n\n// Central directory\nconst cdParts = [];\nlet cdSize = 0;\nfor (const lh of localHeaders) {\n  const cd = Buffer.alloc(46 + lh.nameBytes.length);\n  cd.writeUInt32LE(0x02014b50, 0);\n  cd.writeUInt16LE(20, 4); cd.writeUInt16LE(20, 6);\n  cd.writeUInt16LE(0, 8);  cd.writeUInt16LE(8, 10);\n  cd.writeUInt16LE(0, 12); cd.writeUInt16LE(0, 14);\n  cd.writeUInt32LE(lh.crc, 16);\n  cd.writeUInt32LE(lh.comp.length, 20);\n  cd.writeUInt32LE(lh.uncompLen, 24);\n  cd.writeUInt16LE(lh.nameBytes.length, 28);\n  cd.writeUInt16LE(0, 30); cd.writeUInt16LE(0, 32);\n  cd.writeUInt16LE(0, 34); cd.writeUInt16LE(0, 36);\n  cd.writeUInt32LE(0, 38); cd.writeUInt32LE(lh.offset, 42);\n  lh.nameBytes.copy(cd, 46);\n  cdParts.push(cd);\n  cdSize += cd.length;\n}\n\n// EOCD\nconst eocd = Buffer.alloc(22);\neocd.writeUInt32LE(0x06054b50, 0);\neocd.writeUInt16LE(0, 4); eocd.writeUInt16LE(0, 6);\neocd.writeUInt16LE(localHeaders.length, 8);\neocd.writeUInt16LE(localHeaders.length, 10);\neocd.writeUInt32LE(cdSize, 12);\neocd.writeUInt32LE(offset, 16);\neocd.writeUInt16LE(0, 20);\n\nconst newBuf = Buffer.concat([...parts, ...cdParts, eocd]);\n\nreturn [{\n  json: { fileName: `cv ${customName}.docx`, customerEmail },\n  binary: {\n    data: {\n      data: newBuf.toString('base64'),\n      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',\n      fileName: `cv ${customName}.docx`\n    }\n  }\n}];\n"
+      },
+      "id": "4ff3ab0c-bf02-4b75-974e-fd1d607350a2",
+      "name": "Edit Metadata",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1568
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "binaryToPropery",
+        "binaryPropertyName": "=File___docx_",
+        "destinationKey": "fileBase64",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -224,
+        1568
+      ],
+      "id": "e5a3578d-d084-46f3-b52d-b7e7a9601a74",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "name": "=CV {{ $('Form Trigger').item.json['Author name to set'] }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "value": "YOUR_FOLDER_ID",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        224,
+        1376
+      ],
+      "id": "41661c89-2601-4ec0-b6b3-d812bc287607",
+      "name": "Upload file",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "",
+          "name": "Google Drive account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "from": "team@example.com",
+        "to": "={{ $('Form Trigger').item.json['Recipient email'] }}",
+        "subject": "Your updated document",
+        "emailFormat": "text",
+        "text": "=Hi {{ $('Form Trigger').item.json['Author name to set'] }}\n\nHere is your ready-to-go document.\nPlease download the attached file.\n\nBest regards,\nThe team",
+        "additionalOptions": {
+          "attachments": {
+            "attachments": [
+              {}
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 1,
+      "position": [
+        224,
+        1568
+      ],
+      "id": "bafcb16e-d04e-4e11-89f0-1747671e431a",
+      "name": "Send a new email",
+      "webhookId": "dbfa097d-e04f-4ea8-a195-5ad2282824c9",
+      "credentials": {
+        "resendApi": {
+          "id": "",
+          "name": "Resend account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "from": "team@example.com",
+        "to": "={{ $('Form Trigger').item.json['Recipient email'] }}",
+        "subject": "Your updated document",
+        "emailFormat": "text",
+        "text": "=Workflow error, file could not be sent",
+        "additionalOptions": {}
+      },
+      "type": "n8n-nodes-resend.resend",
+      "typeVersion": 1,
+      "position": [
+        224,
+        1760
+      ],
+      "id": "6d76712c-fd14-441e-9564-3716962e9087",
+      "name": "Send a new email1",
+      "webhookId": "f26960f5-6046-4b3c-b80c-c3842579c824",
+      "credentials": {
+        "resendApi": {
+          "id": "",
+          "name": "Resend account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Form Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Metadata": {
+      "main": [
+        [
+          {
+            "node": "Upload file",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send a new email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send a new email1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Edit Metadata",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

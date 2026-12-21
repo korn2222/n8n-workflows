@@ -1,0 +1,225 @@
+{
+  "name": "Error handler",
+  "nodes": [
+    {
+      "id": "00000016-0000-4000-8000-000000000000",
+      "name": "When any workflow fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "00000017-0000-4000-8000-000000000000",
+      "name": "Build alert message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Turns the Error Trigger payload into one Discord message.\nconst e = $input.first().json;\nconst LIMIT = 2000; // Discord rejects longer messages\n\n// A workflow can also fail in its trigger, before any execution exists.\n// Then the payload has a \"trigger\" object instead of \"execution\".\nconst run = e.execution || {};\nconst failure = run.error || (e.trigger && e.trigger.error) || {};\nconst message = String(failure.message || failure.description || 'No error message');\nconst node = (failure.node && failure.node.name) || run.lastNodeExecuted || (e.trigger ? 'trigger' : 'unknown');\nconst when = $now.toFormat('d LLL yyyy, HH:mm');\n\nconst head = [\n  `**${(e.workflow && e.workflow.name) || 'Unknown workflow'}** failed`,\n  `When: ${when}`,\n  `Node: ${node}`,\n  run.mode ? `Mode: ${run.mode}` : null,\n  run.url ? `Execution: ${run.url}` : 'Execution: none (the trigger failed)',\n  '```',\n].filter((line) => line !== null).join('\\n') + '\\n';\nconst tail = '\\n```';\n\n// Shorten only the error text, so the link and the closing fence always fit.\nconst room = LIMIT - head.length - tail.length;\nconst safe = message.replace(/```/g, \"'''\");\nconst text = safe.length > room ? safe.slice(0, room - 1) + '…' : safe;\n\nreturn [{ json: { content: head + text + tail } }];\n"
+      }
+    },
+    {
+      "id": "00000018-0000-4000-8000-000000000000",
+      "name": "Post alert to Discord",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "content": "={{ $json.content }}"
+      },
+      "credentials": {
+        "discordWebhookApi": {
+          "name": "Discord webhook"
+        }
+      }
+    },
+    {
+      "id": "00000019-0000-4000-8000-000000000000",
+      "name": "Every 4 hours",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        416
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "00000020-0000-4000-8000-000000000000",
+      "name": "List all workflows",
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        224,
+        416
+      ],
+      "parameters": {
+        "resource": "workflow",
+        "operation": "getAll",
+        "returnAll": true,
+        "filters": {},
+        "requestOptions": {}
+      },
+      "credentials": {
+        "n8nApi": {
+          "name": "n8n API"
+        }
+      }
+    },
+    {
+      "id": "00000021-0000-4000-8000-000000000000",
+      "name": "Pick workflows without a handler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        416
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Picks workflows that have no error workflow yet and builds the update body for each.\nconst HANDLER_ID = $workflow.id; // this workflow is the error handler\nconst SKIP_IF_EDITED_IN_LAST_MINUTES = 15;\n\n// The public API rejects unknown settings keys on update, so only these are copied.\nconst ALLOWED_SETTINGS = [\n  'executionOrder', 'timezone', 'saveDataErrorExecution', 'saveDataSuccessExecution',\n  'saveExecutionProgress', 'saveManualExecutions', 'callerPolicy', 'executionTimeout',\n];\n\nconst now = DateTime.now();\nconst out = [];\nfor (const { json: wf } of $input.all()) {\n  if (wf.id === HANDLER_ID) continue;                 // never point the handler at itself\n  if (wf.isArchived) continue;                        // archived workflows cannot be updated\n  if (wf.settings && wf.settings.errorWorkflow) continue; // someone already chose one\n\n  // The update replaces the whole workflow. Skip anything edited a moment ago,\n  // so an open editor tab is not overwritten with the copy read here.\n  const edited = DateTime.fromISO(wf.updatedAt);\n  if (edited.isValid && now.diff(edited, 'minutes').minutes < SKIP_IF_EDITED_IN_LAST_MINUTES) continue;\n\n  const settings = { errorWorkflow: HANDLER_ID };\n  for (const key of ALLOWED_SETTINGS) {\n    if (wf.settings && wf.settings[key] !== undefined) settings[key] = wf.settings[key];\n  }\n  out.push({ json: { id: wf.id, name: wf.name, body: { name: wf.name, nodes: wf.nodes, connections: wf.connections, settings } } });\n}\nreturn out;\n"
+      }
+    },
+    {
+      "id": "00000022-0000-4000-8000-000000000000",
+      "name": "Set this as their error workflow",
+      "type": "n8n-nodes-base.n8n",
+      "typeVersion": 1,
+      "position": [
+        672,
+        416
+      ],
+      "parameters": {
+        "resource": "workflow",
+        "operation": "update",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.id }}"
+        },
+        "workflowObject": "={{ JSON.stringify($json.body) }}",
+        "requestOptions": {}
+      },
+      "credentials": {
+        "n8nApi": {
+          "name": "n8n API"
+        }
+      }
+    },
+    {
+      "id": "00000023-0000-4000-8000-000000000000",
+      "name": "Note: alert",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        -96
+      ],
+      "parameters": {
+        "content": "## Alert on failure\nName, time, node, execution link and the error text. Also works when a trigger fails before an execution exists. Cut to Discord's 2000-character limit.",
+        "width": 608,
+        "height": 256,
+        "color": 3
+      }
+    },
+    {
+      "id": "00000024-0000-4000-8000-000000000000",
+      "name": "Note: keep covered",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -32,
+        288
+      ],
+      "parameters": {
+        "content": "## Keep every workflow covered\nEvery 4 hours: find workflows with no error workflow and set this one. Skips itself, archived workflows and anything edited in the last 15 minutes, because the API update replaces the whole workflow.",
+        "width": 832,
+        "height": 288,
+        "color": 7
+      }
+    }
+  ],
+  "connections": {
+    "When any workflow fails": {
+      "main": [
+        [
+          {
+            "node": "Build alert message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build alert message": {
+      "main": [
+        [
+          {
+            "node": "Post alert to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 4 hours": {
+      "main": [
+        [
+          {
+            "node": "List all workflows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List all workflows": {
+      "main": [
+        [
+          {
+            "node": "Pick workflows without a handler",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick workflows without a handler": {
+      "main": [
+        [
+          {
+            "node": "Set this as their error workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/London"
+  },
+  "pinData": {}
+}
